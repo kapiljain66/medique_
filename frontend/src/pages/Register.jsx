@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
-import "./Register.css"; // import styles
+import Webcam from "react-webcam";
 
 const API_BASE = "http://localhost:8000";
 
@@ -12,6 +12,7 @@ function Register() {
   const [count, setCount] = useState(0);
   const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const webcamRef = useRef(null);
 
   useEffect(() => {
     if (location.state?.doctor) setDoctor(location.state.doctor);
@@ -34,19 +35,33 @@ function Register() {
     return () => clearInterval(interval);
   }, [doctor]);
 
+  const captureImage = () => {
+    if (!webcamRef.current) return null;
+    const imageSrc = webcamRef.current.getScreenshot();
+    return imageSrc;
+  };
+
   const registerUser = async () => {
     if (!doctor) return;
+    const image = captureImage();
+    if (!image) {
+      setMessage("❌ Could not capture image");
+      return;
+    }
+
     setIsLoading(true);
     setMessage("");
+
     try {
       const res = await axios.post(`${API_BASE}/register/`, {
         doctorName: doctor.name,
         doctorId: doctor._id,
+        image: image,
       });
 
       if (res.data.status === "success") {
         setMessage(
-          `✅ Successfully registered with Dr. ${res.data.doctorName} • Your waiting position: ${res.data.waiting_count}`
+          `✅ Registered with Dr. ${res.data.doctorName} • Your waiting position: ${res.data.waiting_count}`
         );
         fetchCount();
       } else {
@@ -63,77 +78,89 @@ function Register() {
   };
 
   return (
-    <div className="register-container">
-      <div className="register-card">
-        <header className="header">
-          <h1 className="title">👤 Patient Registration</h1>
-          <div className="divider"></div>
-        </header>
-
-        {doctor && (
-          <div className="doctor-section">
-            <div className="doctor-info">
-              <h2 className="doctor-label">Registering with</h2>
-              <div className="doctor-badge">
-                <span className="doctor-name">Dr. {doctor.name}</span>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div className="counter-section">
-          <div className="counter-container">
-            <h3 className="counter-label">Current Waiting Patients</h3>
-            <div className="counter-display">
-              <span className="counter-number">{count}</span>
-            </div>
-            <p className="counter-subtext">Updates every 2 seconds</p>
-          </div>
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-indigo-100 py-8 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-4xl mx-auto">
+        {/* HEADER */}
+        <div className="text-center mb-12">
+          <h1 className="text-5xl font-black text-gray-900 mb-4">
+            Patient{" "}
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-green-600 to-blue-600">
+              Registration
+            </span>
+          </h1>
+          <p className="text-2xl text-gray-700">
+            Register using face recognition
+          </p>
         </div>
 
-        <div className="registration-section">
-          <div className="instructions">
-            <h3 className="instructions-title">Registration Process</h3>
-            <ul className="instructions-list">
-              <li>📸 Face recognition registration</li>
-              <li>⚡ Quick and secure process</li>
-              <li>📱 Real-time queue updates</li>
-              <li>🔔 Notifications when ready</li>
-            </ul>
+        <div className="bg-white rounded-3xl shadow-2xl border-2 border-gray-100 overflow-hidden p-8">
+          {/* Doctor Info */}
+          {doctor && (
+            <div className="text-center mb-8">
+              <h2 className="text-3xl font-bold text-blue-700">
+                Dr. {doctor.name}
+              </h2>
+            </div>
+          )}
+
+          {/* Camera Section */}
+          <div className="flex flex-col items-center mb-8">
+            <div className="webcam-container mb-6">
+              <Webcam
+                audio={false}
+                ref={webcamRef}
+                screenshotFormat="image/jpeg"
+                width={320}
+                height={240}
+                className="rounded-2xl border-4 border-blue-300 shadow-lg"
+              />
+            </div>
+
+            <button
+              onClick={registerUser}
+              disabled={isLoading || !doctor}
+              className={`py-4 px-10 rounded-2xl text-2xl font-black transition-all ${
+                isLoading || !doctor
+                  ? "bg-gray-400 text-gray-200 cursor-not-allowed"
+                  : "bg-gradient-to-r from-green-600 to-blue-600 text-white hover:scale-105"
+              }`}
+            >
+              {isLoading ? "Processing..." : "📸 Register with Face Recognition"}
+            </button>
           </div>
 
-          <button
-            onClick={registerUser}
-            disabled={isLoading || !doctor}
-            className={`register-btn ${
-              isLoading || !doctor ? "disabled" : ""
-            }`}
-          >
-            {isLoading ? (
-              <div className="loading-container">
-                <div className="spinner"></div>
-                Processing Registration...
-              </div>
-            ) : (
-              "📸 Register with Face Recognition"
-            )}
-          </button>
-        </div>
+          {/* Status Message */}
+          {message && (
+            <div
+              className={`p-6 text-center rounded-2xl text-xl font-bold mb-6 ${
+                message.includes("❌")
+                  ? "bg-red-100 text-red-700"
+                  : "bg-green-100 text-green-700"
+              }`}
+            >
+              {message}
+            </div>
+          )}
 
-        {message && (
-          <div
-            className={
-              message.includes("❌") ? "error-message" : "success-message"
-            }
-          >
-            <p className="message-text">{message}</p>
+          {/* Queue Info */}
+          <div className="mt-10 flex flex-col md:flex-row items-center justify-around text-center gap-6">
+            <div className="bg-blue-100 px-10 py-6 rounded-3xl shadow-md border-2 border-blue-300">
+              <p className="text-4xl font-black text-blue-700">{count}</p>
+              <p className="text-lg font-semibold text-blue-600 mt-2">
+                Waiting Patients
+              </p>
+            </div>
           </div>
-        )}
 
-        <div className="navigation-section">
-          <button onClick={() => navigate("/")} className="back-btn">
-            ← Back to Waiting Room
-          </button>
+          {/* Navigation Button */}
+          <div className="mt-8 text-center">
+            <button 
+              onClick={() => navigate("/")}
+              className="bg-gray-500 hover:bg-gray-600 text-white py-3 px-6 rounded-xl font-semibold transition-colors"
+            >
+              ← Back to Home
+            </button>
+          </div>
         </div>
       </div>
     </div>
