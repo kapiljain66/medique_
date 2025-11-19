@@ -54,9 +54,9 @@ const SpecialityMenu = () => {
 
                             {/* Speciality Name */}
                             <div className='text-center px-2'>
-                                <h3 className='text-lg lg:text-xl font-black text-gray-900 mb-1 leading-tight group-hover:text-primary transition-colors duration-300'>
-                                    {item.speciality}
-                                </h3>
+                           <h3 className='text-lg lg:text-xl font-black text-gray-900 mb-4 leading-tight hidden group-hover:block transition-colors duration-300'>
+    {item.speciality}
+</h3>
                                 <div className='flex items-center justify-center gap-1 text-sm text-gray-600 font-medium'>
                                     <span>👨‍⚕️</span>
                                     <span>50+ Doctors</span>
