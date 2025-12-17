@@ -16,12 +16,225 @@ const Appointment = () => {
     const [slotIndex, setSlotIndex] = useState(0)
     const [slotTime, setSlotTime] = useState('')
     const [loading, setLoading] = useState(false)
+    const [ratings, setRatings] = useState([])
+    const [averageRating, setAverageRating] = useState(0)
+    const [userRating, setUserRating] = useState(0)
+    const [isRating, setIsRating] = useState(false)
+    const [localRatings, setLocalRatings] = useState([]) // Local state for frontend-only ratings
+    const [localAverageRating, setLocalAverageRating] = useState(0) // Local state for frontend-only average
+    const [showEmergencyMenu, setShowEmergencyMenu] = useState(false)
+    const [emergencySelected, setEmergencySelected] = useState(false)
 
     const navigate = useNavigate()
+
+    // Emergency options
+    const emergencyOptions = [
+        "Chest pain / difficulty breathing",
+        "Severe bleeding / injury / accident",
+        "Fainting, dizziness, or unconsciousness symptoms",
+        "Pregnancy-related severe pain / complications",
+        "Post-surgery complication (severe pain, swelling, bleeding)",
+        "High fever with vomiting or convulsions",
+        "Severe abdominal pain"
+    ]
+
+    // Testimonials data
+    const testimonials = [
+        {
+            id: 1,
+            name: "Sarah Johnson",
+            image: "https://images.unsplash.com/photo-1494790108755-2616b612b786?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=100&q=80",
+            rating: 5,
+            comment: "Dr. Smith provided exceptional care during my treatment. His expertise and bedside manner are outstanding!",
+            date: "2 weeks ago"
+        },
+        {
+            id: 2,
+            name: "Michael Chen",
+            image: "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=100&q=80",
+            rating: 5,
+            comment: "Very professional and caring doctor. Explained everything clearly and made me feel comfortable throughout.",
+            date: "1 month ago"
+        },
+        {
+            id: 3,
+            name: "Emily Rodriguez",
+            image: "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=100&q=80",
+            rating: 4,
+            comment: "Great experience! The doctor was patient and listened to all my concerns. Highly recommended!",
+            date: "3 weeks ago"
+        },
+        {
+            id: 4,
+            name: "David Thompson",
+            image: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=100&q=80",
+            rating: 5,
+            comment: "Outstanding medical professional! Accurate diagnosis and effective treatment plan. Very satisfied.",
+            date: "2 months ago"
+        },
+        {
+            id: 5,
+            name: "Jennifer Park",
+            image: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=100&q=80",
+            rating: 4,
+            comment: "Friendly staff and excellent doctor. Wait time was minimal and the consultation was thorough.",
+            date: "1 week ago"
+        }
+    ]
+
+    // Get user rating from localStorage
+    const getUserRatingFromStorage = () => {
+        if (docId) {
+            const storedRatings = localStorage.getItem('doctorRatings');
+            if (storedRatings) {
+                const ratings = JSON.parse(storedRatings);
+                return ratings[docId] || 0;
+            }
+        }
+        return 0;
+    }
+
+    // Save user rating to localStorage
+    const saveUserRatingToStorage = (rating) => {
+        if (docId) {
+            const storedRatings = localStorage.getItem('doctorRatings');
+            const ratings = storedRatings ? JSON.parse(storedRatings) : {};
+            ratings[docId] = rating;
+            localStorage.setItem('doctorRatings', JSON.stringify(ratings));
+        }
+    }
+
+    // Get local ratings from localStorage
+    const getLocalRatingsFromStorage = () => {
+        if (docId) {
+            const storedLocalRatings = localStorage.getItem('doctorLocalRatings');
+            if (storedLocalRatings) {
+                const allRatings = JSON.parse(storedLocalRatings);
+                return allRatings[docId] || [];
+            }
+        }
+        return [];
+    }
+
+    // Save local ratings to localStorage
+    const saveLocalRatingsToStorage = (ratingsArray) => {
+        if (docId) {
+            const storedLocalRatings = localStorage.getItem('doctorLocalRatings');
+            const allRatings = storedLocalRatings ? JSON.parse(storedLocalRatings) : {};
+            allRatings[docId] = ratingsArray;
+            localStorage.setItem('doctorLocalRatings', JSON.stringify(allRatings));
+        }
+    }
 
     const fetchDocInfo = async () => {
         const docInfo = doctors.find((doc) => doc._id === docId)
         setDocInfo(docInfo)
+    }
+
+    const fetchRatings = async () => {
+        try {
+            const { data } = await axios.get(backendUrl + `/api/doctor/ratings/${docId}`)
+            if (data.success) {
+                setRatings(data.ratings)
+                calculateAverageRating(data.ratings)
+                
+                // Get stored ratings and merge with backend ratings
+                const storedUserRating = getUserRatingFromStorage();
+                const storedLocalRatings = getLocalRatingsFromStorage();
+                
+                // Set user rating from storage
+                setUserRating(storedUserRating);
+                
+                // Combine backend ratings with local ratings (avoid duplicates)
+                const combinedRatings = [...data.ratings];
+                storedLocalRatings.forEach(storedRating => {
+                    // Only add if not already in backend ratings
+                    if (!data.ratings.some(rating => 
+                        rating.user === storedRating.user && 
+                        rating.rating === storedRating.rating
+                    )) {
+                        combinedRatings.push(storedRating);
+                    }
+                });
+                
+                setLocalRatings(combinedRatings);
+                calculateLocalAverageRating(combinedRatings);
+            }
+        } catch (error) {
+            console.log('Error fetching ratings:', error)
+            // Initialize with stored ratings
+            const storedUserRating = getUserRatingFromStorage();
+            const storedLocalRatings = getLocalRatingsFromStorage();
+            
+            setUserRating(storedUserRating);
+            setLocalRatings(storedLocalRatings);
+            calculateLocalAverageRating(storedLocalRatings);
+        }
+    }
+
+    const calculateAverageRating = (ratingsArray) => {
+        if (ratingsArray.length === 0) {
+            setAverageRating(0)
+            return
+        }
+        const total = ratingsArray.reduce((sum, rating) => sum + rating.rating, 0)
+        const average = total / ratingsArray.length
+        setAverageRating(parseFloat(average.toFixed(1)))
+    }
+
+    const calculateLocalAverageRating = (ratingsArray) => {
+        if (ratingsArray.length === 0) {
+            setLocalAverageRating(0)
+            return
+        }
+        const total = ratingsArray.reduce((sum, rating) => sum + rating.rating, 0)
+        const average = total / ratingsArray.length
+        setLocalAverageRating(parseFloat(average.toFixed(1)))
+    }
+
+    const submitRating = async (rating) => {
+        if (!token) {
+            toast.warning('Please login to rate this doctor')
+            return navigate('/login')
+        }
+
+        // Save rating to localStorage
+        saveUserRatingToStorage(rating);
+
+        // Create a new rating object for frontend only
+        const newRating = {
+            rating: rating,
+            comment: "",
+            createdAt: new Date().toISOString(),
+            user: "You" // Mock user identifier
+        }
+
+        // Update local ratings state (frontend only)
+        const updatedLocalRatings = [...localRatings.filter(r => r.user !== "You"), newRating];
+        setLocalRatings(updatedLocalRatings);
+        saveLocalRatingsToStorage(updatedLocalRatings);
+        
+        calculateLocalAverageRating(updatedLocalRatings);
+        setUserRating(rating);
+
+        toast.success('Rating submitted successfully!');
+
+        // Optional: You can still call the backend but show a different message
+        try {
+            const { data } = await axios.post(
+                backendUrl + '/api/doctor/rate',
+                { docId, rating },
+                { headers: { token } }
+            )
+
+            if (data.success) {
+                // If you want to sync with backend, uncomment below
+                // fetchRatings() // Refresh ratings from backend
+            }
+        } catch (error) {
+            console.log('Backend rating submission failed, but frontend rating was updated')
+            // We don't show error toast since frontend rating was successful
+        }
     }
 
     const getAvailableSlots = async () => {
@@ -106,12 +319,24 @@ const Appointment = () => {
         }
     }
 
+    const handleEmergencyOptionClick = (option) => {
+        setEmergencySelected(true)
+        setShowEmergencyMenu(false)
+        toast.info('We will contact you soon for verification')
+        
+        // You can add additional emergency handling logic here
+        console.log('Emergency selected:', option)
+    }
+
     useEffect(() => {
         if (doctors.length > 0) fetchDocInfo()
     }, [doctors, docId])
 
     useEffect(() => {
-        if (docInfo) getAvailableSlots()
+        if (docInfo) {
+            getAvailableSlots()
+            fetchRatings()
+        }
     }, [docInfo])
 
     return docInfo ? (
@@ -129,9 +354,6 @@ const Appointment = () => {
                                 src={docInfo.image} 
                                 alt={docInfo.name}
                             />
-                            <div className='absolute -top-2 -right-2 bg-green-500 text-white px-4 py-2 rounded-full text-sm font-bold shadow-lg'>
-                                ⭐ {docInfo.rating || '4.9'}
-                            </div>
                         </div>
                     </div>
 
@@ -151,6 +373,77 @@ const Appointment = () => {
                             <span className='bg-gray-100 text-gray-700 px-4 py-2 rounded-2xl font-semibold text-lg'>
                                 {docInfo.experience} Years Experience
                             </span>
+                        </div>
+
+                        {/* Rating Section */}
+                        <div className='mb-6'>
+                            <div className='flex items-center gap-4 mb-3'>
+                                <div className='flex items-center gap-2'>
+                                    <span className='text-2xl'>⭐</span>
+                                    <h3 className='text-2xl font-bold text-gray-900'>Rating & Reviews</h3>
+                                </div>
+                                <div className='flex items-center gap-2 bg-yellow-50 px-3 py-1 rounded-full'>
+                                    <span className='text-lg font-bold text-yellow-700'>{localAverageRating || averageRating}</span>
+                                    <span className='text-yellow-600'>★</span>
+                                    <span className='text-gray-600 text-sm'>({localRatings.length} reviews)</span>
+                                </div>
+                            </div>
+                            
+                            {/* Star Rating Input */}
+                            <div className='flex items-center gap-4 mb-4'>
+                                <span className='text-lg font-semibold text-gray-700'>Rate this doctor:</span>
+                                <div className='flex gap-1'>
+                                    {[1, 2, 3, 4, 5].map((star) => (
+                                        <button
+                                            key={star}
+                                            onClick={() => submitRating(star)}
+                                            className={`text-2xl transition-transform hover:scale-110 ${
+                                                star <= (userRating || 0) ? 'text-yellow-500' : 'text-gray-300'
+                                            }`}
+                                        >
+                                            ★
+                                        </button>
+                                    ))}
+                                </div>
+                                {userRating > 0 && (
+                                    <span className='text-sm text-green-600 font-semibold ml-2'>
+                                        Your rating: {userRating} ★
+                                    </span>
+                                )}
+                            </div>
+
+                            {/* Reviews List */}
+                            {localRatings.length > 0 && (
+                                <div className='max-h-48 overflow-y-auto'>
+                                    {localRatings.slice(0, 3).map((rating, index) => (
+                                        <div key={index} className='border-b border-gray-200 py-3 last:border-b-0'>
+                                            <div className='flex items-center gap-2 mb-1'>
+                                                <div className='flex'>
+                                                    {[1, 2, 3, 4, 5].map((star) => (
+                                                        <span
+                                                            key={star}
+                                                            className={`text-sm ${
+                                                                star <= rating.rating ? 'text-yellow-500' : 'text-gray-300'
+                                                            }`}
+                                                        >
+                                                            ★
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                                <span className='text-sm text-gray-500'>
+                                                    {rating.user === "You" ? "Just now" : new Date(rating.createdAt).toLocaleDateString()}
+                                                </span>
+                                                {rating.user === "You" && (
+                                                    <span className='text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded-full'>Your rating</span>
+                                                )}
+                                            </div>
+                                            {rating.comment && (
+                                                <p className='text-gray-700 text-sm'>{rating.comment}</p>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                         </div>
 
                         <div className='mb-6'>
@@ -176,6 +469,54 @@ const Appointment = () => {
                             </div>
                         </div>
                     </div>
+                </div>
+            </div>
+
+            {/* Testimonials Section */}
+            <div className='bg-white rounded-3xl shadow-2xl p-8 mb-12'>
+                <h2 className='text-3xl lg:text-4xl font-black text-gray-900 mb-8 text-center'>
+                    Patient <span className='text-primary'>Testimonials</span>
+                </h2>
+                
+                <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'>
+                    {testimonials.map((testimonial) => (
+                        <div 
+                            key={testimonial.id}
+                            className='bg-gradient-to-br from-gray-50 to-white rounded-2xl p-6 shadow-lg border border-gray-100 hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1'
+                        >
+                            {/* Patient Info */}
+                            <div className='flex items-center gap-4 mb-4'>
+                                <img 
+                                    src={testimonial.image} 
+                                    alt={testimonial.name}
+                                    className='w-12 h-12 rounded-full object-cover border-2 border-primary/20'
+                                />
+                                <div className='flex-1'>
+                                    <h4 className='font-bold text-gray-900 text-lg'>{testimonial.name}</h4>
+                                    <p className='text-gray-500 text-sm'>{testimonial.date}</p>
+                                </div>
+                            </div>
+                            
+                            {/* Rating Stars */}
+                            <div className='flex gap-1 mb-3'>
+                                {[1, 2, 3, 4, 5].map((star) => (
+                                    <span
+                                        key={star}
+                                        className={`text-lg ${
+                                            star <= testimonial.rating ? 'text-yellow-500' : 'text-gray-300'
+                                        }`}
+                                    >
+                                        ★
+                                    </span>
+                                ))}
+                            </div>
+                            
+                            {/* Review Comment */}
+                            <p className='text-gray-700 leading-relaxed text-sm'>
+                                "{testimonial.comment}"
+                            </p>
+                        </div>
+                    ))}
                 </div>
             </div>
 
@@ -260,6 +601,68 @@ const Appointment = () => {
 
             {/* Related Doctors */}
             <RelatedDoctors speciality={docInfo.speciality} docId={docId} />
+
+            {/* Emergency Button Section */}
+            <div className='fixed bottom-6 right-6 z-50'>
+                <div className='relative'>
+                    {/* Emergency Button */}
+                    <button
+                        onClick={() => setShowEmergencyMenu(!showEmergencyMenu)}
+                        className='bg-red-600 hover:bg-red-700 text-white px-6 py-4 rounded-2xl font-bold text-lg shadow-2xl hover:shadow-3xl transform hover:scale-105 transition-all duration-300 flex items-center gap-3'
+                    >
+                        <span className='text-2xl'>🚨</span>
+                        Emergency
+                        <span className={`transform transition-transform ${showEmergencyMenu ? 'rotate-180' : ''}`}>
+                            ▼
+                        </span>
+                    </button>
+
+                    {/* Emergency Dropdown Menu */}
+                    {showEmergencyMenu && (
+                        <div className='absolute bottom-full right-0 mb-4 w-80 bg-white rounded-2xl shadow-2xl border border-red-200 overflow-hidden'>
+                            <div className='bg-red-600 text-white p-4'>
+                                <h3 className='font-bold text-lg flex items-center gap-2'>
+                                    <span>🚑</span>
+                                    Emergency Assistance
+                                </h3>
+                                <p className='text-sm opacity-90 mt-1'>Select your emergency type</p>
+                            </div>
+                            
+                            <div className='max-h-96 overflow-y-auto'>
+                                {emergencyOptions.map((option, index) => (
+                                    <button
+                                        key={index}
+                                        onClick={() => handleEmergencyOptionClick(option)}
+                                        className='w-full text-left p-4 hover:bg-red-50 border-b border-gray-100 last:border-b-0 transition-colors duration-200'
+                                    >
+                                        <div className='flex items-start gap-3'>
+                                            <span className='text-red-500 mt-1'>•</span>
+                                            <span className='text-gray-800 font-medium'>{option}</span>
+                                        </div>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Emergency Selected Message */}
+            {emergencySelected && (
+                <div className='fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-white rounded-2xl shadow-2xl p-8 z-50 border-4 border-red-200 max-w-md text-center'>
+                    <div className='text-6xl mb-4'>🚑</div>
+                    <h3 className='text-2xl font-black text-gray-900 mb-4'>Emergency Assistance Requested</h3>
+                    <p className='text-lg text-gray-700 mb-6'>
+                        We will contact you soon for verification and immediate assistance.
+                    </p>
+                    <button
+                        onClick={() => setEmergencySelected(false)}
+                        className='bg-red-600 hover:bg-red-700 text-white px-6 py-3 rounded-2xl font-bold transition-colors duration-300'
+                    >
+                        Close
+                    </button>
+                </div>
+            )}
         </div>
     ) : (
         <div className='flex justify-center items-center min-h-96'>

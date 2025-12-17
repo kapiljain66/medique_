@@ -7,6 +7,7 @@ const WaitingCount = () => {
   const { doctorName } = useParams()
   const navigate = useNavigate()
   const [waitingCount, setWaitingCount] = useState(null)
+  const [previousCount, setPreviousCount] = useState(null)
   const [loading, setLoading] = useState(true)
   const [lastUpdated, setLastUpdated] = useState(null)
 
@@ -14,7 +15,23 @@ const WaitingCount = () => {
     try {
       setLoading(true)
       const res = await axios.get(`http://127.0.0.1:8000/count/${encodeURIComponent(doctorName)}`)
-      setWaitingCount(res.data.waiting_count)
+      const newCount = res.data.waiting_count
+      
+      // Check if count decreased
+      if (previousCount !== null && newCount < previousCount) {
+        const decreaseAmount = previousCount - newCount
+        toast.info(`🎉 Queue reduced! ${decreaseAmount} patient${decreaseAmount > 1 ? 's' : ''} ahead of you have been served.`, {
+          position: "top-right",
+          autoClose: 5000,
+          hideProgressBar: false,
+          closeOnClick: true,
+          pauseOnHover: true,
+          draggable: true,
+        })
+      }
+      
+      setPreviousCount(waitingCount)
+      setWaitingCount(newCount)
       setLastUpdated(new Date())
       toast.success('Waiting count updated!')
     } catch (error) {
@@ -123,7 +140,7 @@ const WaitingCount = () => {
                 {/* Estimated Wait Time */}
                 <div className={`bg-gradient-to-br from-${waitingCount === 0 ? 'green' : waitingCount <= 2 ? 'blue' : waitingCount <= 5 ? 'orange' : 'red'}-500 via-${waitingCount === 0 ? 'green' : waitingCount <= 2 ? 'blue' : waitingCount <= 5 ? 'orange' : 'red'}-600 to-${waitingCount === 0 ? 'green' : waitingCount <= 2 ? 'blue' : waitingCount <= 5 ? 'orange' : 'red'}-700 text-white p-8 rounded-3xl shadow-2xl text-center transform hover:scale-105 transition-all duration-500`}>
                   <div className="text-6xl mb-4">⏱️</div>
-                  <h3 className="text-2xl font-bold text-white/90 mb-4">Estimated Wait Time</h3>
+                  <h3 className="text-2xl font-bold text-black/90 mb-4">Estimated Wait Time</h3>
                   <div className="text-4xl lg:text-5xl font-black mb-4">{formatTime(estimatedTime)}</div>
                   <div className="bg-white/20 px-4 py-2 rounded-2xl inline-block">
                     <span className="font-bold text-lg">{getWaitTimeSeverity(waitingCount)} Wait</span>
@@ -224,7 +241,7 @@ const WaitingCount = () => {
           </div>
         </div>
 
-        {/* Emergency Contact */}
+        {/* Emergency Contact
         <div className="mt-8 bg-red-50 rounded-3xl shadow-lg border-2 border-red-200 p-6 text-center">
           <h3 className="text-2xl font-black text-red-800 mb-3 flex items-center justify-center gap-3">
             <span>🚨</span>
@@ -236,7 +253,7 @@ const WaitingCount = () => {
           <button className="bg-red-600 text-white px-6 py-3 rounded-2xl font-bold text-lg hover:bg-red-700 transition-all duration-300">
             🚑 Emergency Contact
           </button>
-        </div>
+        </div> */}
 
       </div>
     </div>

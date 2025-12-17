@@ -2,6 +2,7 @@ import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import doctorModel from "../models/doctorModel.js";
 import appointmentModel from "../models/appointmentModel.js";
+import ratingModel from "../models/ratingModel.js";
 
 // API for doctor Login 
 const loginDoctor = async (req, res) => {
@@ -95,7 +96,26 @@ const doctorList = async (req, res) => {
     try {
 
         const doctors = await doctorModel.find({}).select(['-password', '-email'])
-        res.json({ success: true, doctors })
+        
+        // Get average ratings for all doctors
+        const doctorsWithRatings = await Promise.all(
+            doctors.map(async (doctor) => {
+                const ratings = await ratingModel.find({ doctorId: doctor._id })
+                let averageRating = 0
+                
+                if (ratings.length > 0) {
+                    const total = ratings.reduce((sum, rating) => sum + rating.rating, 0)
+                    averageRating = parseFloat((total / ratings.length).toFixed(1))
+                }
+                
+                return {
+                    ...doctor.toObject(),
+                    averageRating
+                }
+            })
+        )
+        
+        res.json({ success: true, doctors: doctorsWithRatings })
 
     } catch (error) {
         console.log(error)
@@ -158,6 +178,15 @@ const doctorDashboard = async (req, res) => {
         const { docId } = req.body
 
         const appointments = await appointmentModel.find({ docId })
+        
+        // Get ratings for the doctor
+        const ratings = await ratingModel.find({ doctorId: docId })
+        let averageRating = 0
+        
+        if (ratings.length > 0) {
+            const total = ratings.reduce((sum, rating) => sum + rating.rating, 0)
+            averageRating = parseFloat((total / ratings.length).toFixed(1))
+        }
 
         let earnings = 0
 
@@ -175,12 +204,12 @@ const doctorDashboard = async (req, res) => {
             }
         })
 
-
-
         const dashData = {
             earnings,
             appointments: appointments.length,
             patients: patients.length,
+            averageRating,
+            totalRatings: ratings.length,
             latestAppointments: appointments.reverse()
         }
 
@@ -189,6 +218,116 @@ const doctorDashboard = async (req, res) => {
     } catch (error) {
         console.log(error)
         res.json({ success: false, message: error.message })
+    }
+}
+
+// API to get ratings for a doctor
+const getDoctorRatings = async (req, res) => {
+    try {
+        const { docId } = req.params
+
+        const ratings = await ratingModel.find({ doctorId: docId })
+            .populate('userId', 'name')
+            .sort({ createdAt: -1 })
+        
+        let averageRating = 0
+        if (ratings.length > 0) {
+            const total = ratings.reduce((sum, rating) => sum + rating.rating, 0)
+            averageRating = parseFloat((total / ratings.length).toFixed(1))
+        }
+
+        res.json({ 
+            success: true, 
+            ratings,
+            averageRating,
+            totalRatings: ratings.length 
+        })
+
+    } catch (error) {
+        console.log(error)
+        res.json({ success: false, message: error.message })
+    }
+}
+
+// API to submit a rating for a doctor (by the doctor themselves or admin)
+const submitRating = async (req, res) => {
+    try {
+        const { rating, comment } = req.body; // Remove docId since doctor is rating themselves
+        const doctorId = req.id || req.doctorId; // This should come from authDoctor middleware
+
+        console.log('Rating submission - DoctorId:', doctorId, 'Rating:', rating);
+
+        if (!doctorId) {
+            return res.status(401).json({ 
+                success: false, 
+                message: 'Doctor not authenticated' 
+            });
+        }
+
+        if (!rating) {
+            return res.status(400).json({ 
+                success: false, 
+                message: 'Rating is required' 
+            });
+        }
+
+        if (rating < 1 || rating > 5) {
+            return res.status(400).json({ 
+                success: false, 
+                message: 'Rating must be between 1 and 5' 
+            });
+        }
+
+        // Check if doctor exists
+        const doctor = await doctorModel.findById(doctorId);
+        if (!doctor) {
+            return res.status(404).json({ 
+                success: false, 
+                message: 'Doctor not found' 
+            });
+        }
+
+        // Check if doctor already rated themselves
+        const existingRating = await ratingModel.findOne({
+            doctorId: doctorId,
+            userId: null, // Look for ratings without userId (doctor self-ratings)
+            ratedBy: 'doctor'
+        });
+
+        let result;
+        if (existingRating) {
+            existingRating.rating = rating;
+            existingRating.comment = comment || existingRating.comment;
+            result = await existingRating.save();
+        } else {
+            const newRating = new ratingModel({
+                doctorId: doctorId,
+                userId: null, // Set to null for doctor self-ratings
+                rating,
+                comment: comment || '',
+                ratedBy: 'doctor'
+            });
+            result = await newRating.save();
+        }
+
+        // Calculate new average rating
+        const ratings = await ratingModel.find({ doctorId: doctorId });
+        const total = ratings.reduce((sum, ratingItem) => sum + ratingItem.rating, 0);
+        const averageRating = parseFloat((total / ratings.length).toFixed(1));
+
+        res.json({ 
+            success: true, 
+            message: 'Rating submitted successfully',
+            averageRating,
+            totalRatings: ratings.length
+        });
+
+    } catch (error) {
+        console.log('Submit rating error:', error);
+        res.status(500).json({ 
+            success: false, 
+            message: error.message 
+        });
     }
 }
 
@@ -201,5 +340,7 @@ export {
     appointmentComplete,
     doctorDashboard,
     doctorProfile,
-    updateDoctorProfile
+    updateDoctorProfile,
+    getDoctorRatings,
+    submitRating
 }

@@ -297,7 +297,7 @@ const MyAppointments = () => {
                                                     onClick={() => setPayment(item._id)}
                                                     className='w-full bg-orange-500 text-white px-4 py-3 rounded-2xl font-bold text-lg hover:bg-orange-600 transition-all duration-300'
                                                 >
-                                                    💳 Pay Online
+                                                    💳 Pay Online 
                                                 </button>
                                             )}
                                             
@@ -312,7 +312,7 @@ const MyAppointments = () => {
                                                             <div className='w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin'></div>
                                                         ) : (
                                                             <>
-                                                                <img className='w-20 h-5 object-contain' src={assets.stripe_logo} alt="Stripe" />
+                                                                 <img className='w-20 h-5 object-contain' src={assets.stripe_logo} alt="Stripe" /> 
                                                             </>
                                                         )}
                                                     </button>

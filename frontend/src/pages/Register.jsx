@@ -12,6 +12,7 @@ function Register() {
   const [count, setCount] = useState(0);
   const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [email, setEmail] = useState(""); // NEW: Email state
   const webcamRef = useRef(null);
 
   useEffect(() => {
@@ -43,6 +44,13 @@ function Register() {
 
   const registerUser = async () => {
     if (!doctor) return;
+    
+    // NEW: Validate email
+    if (!email || !email.includes('@')) {
+      setMessage("❌ Please enter a valid email address");
+      return;
+    }
+
     const image = captureImage();
     if (!image) {
       setMessage("❌ Could not capture image");
@@ -55,14 +63,15 @@ function Register() {
     try {
       const res = await axios.post(`${API_BASE}/register/`, {
         doctorName: doctor.name,
-        doctorId: doctor._id,
         image: image,
+        email: email, // NEW: Include email in request
       });
 
       if (res.data.status === "success") {
         setMessage(
           `✅ Registered with Dr. ${res.data.doctorName} • Your waiting position: ${res.data.waiting_count}`
         );
+        setEmail(""); // Clear email after successful registration
         fetchCount();
       } else {
         setMessage(`❌ ${res.data.message}`);
@@ -103,6 +112,21 @@ function Register() {
             </div>
           )}
 
+          {/* NEW: Email Input */}
+          <div className="mb-8">
+            <label className="block text-xl font-semibold text-gray-700 mb-3 text-center">
+              📧 Enter Your Email Address
+            </label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="your.email@example.com"
+              className="w-full max-w-md mx-auto block p-4 text-lg border-2 border-gray-300 rounded-2xl focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all"
+              disabled={isLoading}
+            />
+          </div>
+
           {/* Camera Section */}
           <div className="flex flex-col items-center mb-8">
             <div className="webcam-container mb-6">
@@ -118,9 +142,9 @@ function Register() {
 
             <button
               onClick={registerUser}
-              disabled={isLoading || !doctor}
+              disabled={isLoading || !doctor || !email}
               className={`py-4 px-10 rounded-2xl text-2xl font-black transition-all ${
-                isLoading || !doctor
+                isLoading || !doctor || !email
                   ? "bg-gray-400 text-gray-200 cursor-not-allowed"
                   : "bg-gradient-to-r from-green-600 to-blue-600 text-white hover:scale-105"
               }`}

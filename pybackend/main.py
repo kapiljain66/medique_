@@ -7,6 +7,9 @@ import numpy as np
 import datetime
 import base64
 import os
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
 from typing import Optional
 
 # ---------------- FASTAPI SETUP ----------------
@@ -26,12 +29,50 @@ db = client["waiting_room"]
 users = db["users"]
 doctors = db["doctors"]
 
+# ---------------- EMAIL CONFIGURATION ----------------
+# Updated to match the previous example's configuration
+SMTP_SERVER = os.getenv('SMTP_SERVER', 'smtp.gmail.com')
+SMTP_PORT = int(os.getenv('SMTP_PORT', 587))
+EMAIL_USERNAME = os.getenv("EMAIL_USERNAME")  # Changed from EMAIL_USER
+EMAIL_PASSWORD = os.getenv("EMAIL_PASSWORD")  # Changed from EMAIL_PASS
+
+def send_email(to_email: str, subject: str, body: str):
+    """Send email using SMTP - updated to match previous example"""
+    try:
+        # Create email message
+        msg = MIMEMultipart()
+        msg['From'] = EMAIL_USERNAME
+        msg['To'] = to_email
+        msg['Subject'] = subject
+        
+        # Add message body
+        msg.attach(MIMEText(body, 'plain'))
+        
+        # Send email using SMTP
+        with smtplib.SMTP(SMTP_SERVER, SMTP_PORT) as server:
+            server.starttls()  # Enable security
+            server.login(EMAIL_USERNAME, EMAIL_PASSWORD)
+            server.send_message(msg)
+        
+        print(f"✅ Email sent successfully to {to_email}")
+        return True
+        
+    except smtplib.SMTPAuthenticationError:
+        print(f"❌ SMTP authentication failed. Check your email credentials.")
+        return False
+    except smtplib.SMTPException as e:
+        print(f"❌ SMTP error occurred: {str(e)}")
+        return False
+    except Exception as e:
+        print(f"❌ Error sending email: {str(e)}")
+        return False
+
 # ---------------- HELPER FUNCTION ----------------
 def get_or_create_doctor(name: str):
     """Find or create a doctor record"""
     doctor = doctors.find_one({"name": name})
     if not doctor:
-        new_doc = {"name": name, "waiting_count": 0}
+        new_doc = {"name": name, "waiting_count": 0, "verified_count": 0}
         result = doctors.insert_one(new_doc)
         doctor = doctors.find_one({"_id": result.inserted_id})
     return doctor
@@ -39,9 +80,8 @@ def get_or_create_doctor(name: str):
 def decode_base64_image(image_base64: str) -> Optional[np.ndarray]:
     """Decode base64 image and return numpy array"""
     try:
-        # Remove data URL prefix if present
         if ',' in image_base64:
-            header, encoded = image_base64.split(",", 1)
+            _, encoded = image_base64.split(",", 1)
         else:
             encoded = image_base64
         
@@ -72,23 +112,23 @@ async def register_user(request: Request):
     data = await request.json()
     doctor_name = data.get("doctorName")
     image_base64 = data.get("image")
+    email = data.get("email")
 
-    if not doctor_name or not image_base64:
-        return {"status": "error", "message": "Doctor name and image required"}
+    if not doctor_name or not image_base64 or not email:
+        return {"status": "error", "message": "Doctor name, email & image required"}
 
     doctor = get_or_create_doctor(doctor_name)
+    initial_waiting = doctor["waiting_count"]  # WAITING COUNT BEFORE REGISTRATION
+    notify_at = initial_waiting            # Notification threshold
 
-    # Decode base64 image
     frame = decode_base64_image(image_base64)
     if frame is None:
         return {"status": "error", "message": "Invalid image data"}
 
-    # Extract face encoding
     face_encoding = get_face_encoding(frame)
     if face_encoding is None:
         return {"status": "error", "message": "No face found in image"}
 
-    # Check if already registered
     existing_users = list(users.find({"doctorId": doctor["_id"], "status": "waiting"}))
     for user in existing_users:
         stored_enc = np.array(user["encoding"])
@@ -96,14 +136,16 @@ async def register_user(request: Request):
             match = face_recognition.compare_faces([stored_enc], face_encoding, tolerance=0.6)[0]
             if match:
                 return {"status": "error", "message": "Face already registered for this doctor"}
-        except Exception as e:
-            print(f"Error comparing faces: {e}")
+        except Exception:
             continue
 
-    # Insert new patient
+    # INSERT new patient with new fields
     users.insert_one({
         "doctorId": doctor["_id"],
         "encoding": face_encoding.tolist(),
+        "email": email,
+        "initial_waiting": initial_waiting,
+        "notify_at": notify_at,
         "status": "waiting",
         "timestamp": datetime.datetime.now()
     })
@@ -117,7 +159,6 @@ async def register_user(request: Request):
         "doctorName": updated["name"],
         "waiting_count": updated["waiting_count"]
     }
-
 
 # ---------------- VERIFY USER ----------------
 @app.post("/verify/")
@@ -134,37 +175,55 @@ async def verify_user(request: Request):
     if not doctor:
         return {"status": "error", "message": "Doctor not found"}
 
-    # Decode base64 image
     frame = decode_base64_image(image_base64)
     if frame is None:
         return {"status": "error", "message": "Invalid image data"}
 
-    # Extract face encoding
     face_encoding = get_face_encoding(frame)
     if face_encoding is None:
         return {"status": "error", "message": "No face found in image"}
 
-    # Check if user exists in waiting list
     waiting_users = list(users.find({"doctorId": doctor["_id"], "status": "waiting"}))
-    
+
     for user in waiting_users:
         stored_enc = np.array(user["encoding"])
-        try:
-            match = face_recognition.compare_faces([stored_enc], face_encoding, tolerance=0.6)[0]
-            if match:
-                # Delete user and update count
-                users.delete_one({"_id": user["_id"]})
-                doctors.update_one({"_id": doctor["_id"]}, {"$inc": {"waiting_count": -1}})
-                updated = doctors.find_one({"_id": doctor["_id"]})
-                return {
-                    "status": "success",  # Changed from "verified" to "success"
-                    "message": "Patient verified and removed from queue",
-                    "doctorName": doctor_name,
-                    "waiting_count": updated["waiting_count"]
-                }
-        except Exception as e:
-            print(f"Error comparing faces: {e}")
-            continue
+        match = face_recognition.compare_faces([stored_enc], face_encoding, tolerance=0.6)[0]
+        
+        if match:
+            users.delete_one({"_id": user["_id"]})
+            doctors.update_one({"_id": doctor["_id"]}, {
+                "$inc": {"waiting_count": -1, "verified_count": 1}
+            })
+
+            updated = doctors.find_one({"_id": doctor["_id"]})
+
+            # ---------------- EMAIL TRIGGER LOGIC ----------------
+            total_verified = updated["verified_count"]
+            notify_users = list(users.find({
+                "doctorId": doctor["_id"],
+                "notify_at": total_verified,
+                "status": "waiting"
+            }))
+
+            for n_user in notify_users:
+                email_sent = send_email(
+                    n_user["email"],
+                    "Your Turn is Getting Closer!",
+                    f"Hello! {doctor_name} has verified {total_verified} patients.\n"
+                    "Please be prepared, your turn is coming soon."
+                )
+                
+                if email_sent:
+                    print(f"✅ Notification email sent to {n_user['email']}")
+                else:
+                    print(f"❌ Failed to send email to {n_user['email']}")
+
+            return {
+                "status": "success",
+                "message": "Patient verified and removed from queue",
+                "doctorName": doctor_name,
+                "waiting_count": updated["waiting_count"]
+            }
 
     updated = doctors.find_one({"_id": doctor["_id"]})
     return {
@@ -173,19 +232,14 @@ async def verify_user(request: Request):
         "waiting_count": updated["waiting_count"]
     }
 
-
-# ---------------- GET COUNT ----------------
+# ---------------- OTHER ROUTES ----------------
 @app.get("/count/{doctor_name}")
 def get_count(doctor_name: str):
-    """Get the current waiting count for a specific doctor"""
     doctor = get_or_create_doctor(doctor_name)
     return {"doctorName": doctor["name"], "waiting_count": doctor["waiting_count"]}
 
-
-# ---------------- GET ALL WAITING PATIENTS ----------------
 @app.get("/waiting/{doctor_name}")
 def get_waiting_patients(doctor_name: str):
-    """Get all waiting patients for a doctor"""
     doctor = doctors.find_one({"name": doctor_name})
     if not doctor:
         return {"status": "error", "message": "Doctor not found"}
@@ -199,28 +253,48 @@ def get_waiting_patients(doctor_name: str):
         "patients": [
             {
                 "id": str(patient["_id"]),
-                "timestamp": patient["timestamp"].isoformat() if "timestamp" in patient else None
+                "email": patient.get("email"),
+                "initial_waiting": patient.get("initial_waiting"),
+                "notify_at": patient.get("notify_at"),
+                "timestamp": patient.get("timestamp").isoformat() if "timestamp" in patient else None
             }
             for patient in waiting_patients
         ]
     }
 
-
-# ---------------- CLEAR ALL DATA ----------------
 @app.delete("/clear/{doctor_name}")
 def clear_doctor_data(doctor_name: str):
-    """Clear all data for a doctor (for testing)"""
     doctor = doctors.find_one({"name": doctor_name})
     if not doctor:
         return {"status": "error", "message": "Doctor not found"}
     
     users.delete_many({"doctorId": doctor["_id"]})
-    doctors.update_one({"_id": doctor["_id"]}, {"$set": {"waiting_count": 0}})
+    doctors.update_one(
+        {"_id": doctor["_id"]},
+        {"$set": {"waiting_count": 0, "verified_count": 0}}
+    )
     
     return {"status": "success", "message": "All data cleared"}
 
-
-# ---------------- ROOT TEST ----------------
 @app.get("/")
 def home():
-    return {"message": "✅ Face Recognition Waiting Room API Running"}
+    return {"message": "✅ Face Recognition Waiting Room API Running with Email Alerts"}
+
+# ---------------- TEST EMAIL ENDPOINT ----------------
+@app.post("/test-email/")
+async def test_email(request: Request):
+    """Test endpoint to verify email functionality"""
+    data = await request.json()
+    to_email = data.get("to_email")
+    subject = data.get("subject", "Test Email from Waiting Room System")
+    body = data.get("body", "This is a test email from the waiting room system.")
+    
+    if not to_email:
+        return {"status": "error", "message": "Recipient email required"}
+    
+    success = send_email(to_email, subject, body)
+    
+    if success:
+        return {"status": "success", "message": "Test email sent successfully"}
+    else:
+        return {"status": "error", "message": "Failed to send test email"}
