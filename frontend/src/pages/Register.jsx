@@ -4,6 +4,8 @@ import axios from "axios";
 import Webcam from "react-webcam";
 
 //const API_BASE = "http://localhost:8000";
+const API_BASE = import.meta.env.VITE_API_BASE;
+
 
 function Register() {
   const location = useLocation();
