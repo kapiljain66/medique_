@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
 import Webcam from "react-webcam";
 
-const API_BASE = "http://localhost:8000";
+//const API_BASE = "http://localhost:8000";
 
 function Register() {
   const location = useLocation();

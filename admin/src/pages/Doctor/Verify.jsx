@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { DoctorContext } from "../../context/DoctorContext";
 
-const API_BASE = "http://localhost:8000";
+//const API_BASE = "http://localhost:8000";
 
 function Verify() {
   const navigate = useNavigate();

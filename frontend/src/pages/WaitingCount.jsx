@@ -14,7 +14,7 @@ const WaitingCount = () => {
   const fetchWaitingCount = async () => {
     try {
       setLoading(true)
-      const res = await axios.get(`http://127.0.0.1:8000/count/${encodeURIComponent(doctorName)}`)
+      const res = await axios.get( API_BASE +`/count/${encodeURIComponent(doctorName)}`)
       const newCount = res.data.waiting_count
       
       // Check if count decreased
